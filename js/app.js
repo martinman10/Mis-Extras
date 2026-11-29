@@ -340,16 +340,26 @@ function calc(key) {
     const devol = p.devol || 0, cobroReal = p.cobroReal > 0 ? p.cobroReal : 0; // lo que realmente cobró (si lo cargó)
     const total = cobroReal || totalCalc;
     const cobro = cobroReal || (total + devol); // sueldo = base + extras pagas (+ nocturnas/finde)
-    const goal = p.goal != null ? p.goal : s.goal;
-    const min = p.min != null ? p.min : s.min;
+    let goal = p.goal != null ? p.goal : s.goal;
+    let min = p.min != null ? p.min : s.min;
+    let goalTarget = 0;
     const expenses = p.expenses || [], incomes = p.incomes || [];
     const ag = aguinaldoInfo(key), agAmount = ag && !ag.manual ? ag.amount : 0;
     const expTotal = sumBy(expenses, x => x.amount), incTotal = sumBy(incomes, x => x.amount) + agAmount;
     const advance = sumBy(expenses.filter(x => /adelanto/i.test(x.name)), x => x.amount);
+    // Mínimo y objetivo automáticos según la plata
+    if (rate > 0) {
+        const leftNow = cobro + incTotal - expTotal;
+        const left0 = leftNow - (cobroReal ? 0 : extras); // cómo estarías sin ninguna extra
+        goalTarget = left0 < 0 ? 5000 : 10000;
+        const toH = money => Math.max(0, Math.ceil((hoursDone + money / rate) * 2) / 2);
+        min = toH(-leftNow);
+        goal = Math.max(min, toH(goalTarget - leftNow));
+    }
     return {
         key, range: r, list, hoursAll, hoursDone, hoursPending: hoursAll - hoursDone,
         rate, base, extras, extrasWorked, defer, carry, deferPay, carryPay, extrasPending, night, weekend, nightPay, weekendPay, total, totalCalc, cobro, cobroReal, devol,
-        goal, min, remaining: Math.max(0, goal - hoursAll), remainingMin: Math.max(0, min - hoursAll),
+        goalTarget, goal, min, remaining: Math.max(0, goal - hoursAll), remainingMin: Math.max(0, min - hoursAll),
         expenses, incomes, expTotal, incTotal, ag, agAmount, advance, net: cobroReal ? total : total - advance,
         left: cobro + incTotal - expTotal, salaryReceived: !!p.salaryReceived,
         haveNow: (p.salaryReceived ? cobro : 0) + sumBy(incomes.filter(x => x.received), x => x.amount) - sumBy(expenses.filter(x => x.paid), x => x.amount),
@@ -582,8 +592,8 @@ function renderSummary() {
             <span class="lg"><i class="lg-dot min"></i>Mínimo</span>
         </div>
         <div class="goal-rows">
-            <div class="goal-row"><span>Mínimo · ${fmtHours(c.min)} h${c.rate ? ` <small>(${fmtMoney(c.min * c.rate)})</small>` : ''}</span><span class="pill ${minOk ? 'ok' : 'go'}">${minOk ? 'COMPLETO' : 'FALTAN ' + fmtHours(c.remainingMin) + ' H'}</span></div>
-            <div class="goal-row"><span>Objetivo · ${fmtHours(c.goal)} h${c.rate ? ` <small>(${fmtMoney(c.goal * c.rate)})</small>` : ''}</span><span class="pill ${goalOk ? 'ok' : 'go'}">${goalOk ? 'COMPLETO' : 'EN PROGRESO'}</span></div>
+            <div class="goal-row"><span>Mínimo · ${fmtHours(c.min)} h${c.goalTarget ? ` <small>(para no quedar en rojo)</small>` : (c.rate ? ` <small>(${fmtMoney(c.min * c.rate)})</small>` : '')}</span><span class="pill ${minOk ? 'ok' : 'go'}">${minOk ? 'COMPLETO' : 'FALTAN ' + fmtHours(c.remainingMin) + ' H'}</span></div>
+            <div class="goal-row"><span>Objetivo · ${fmtHours(c.goal)} h${c.goalTarget ? ` <small>(que te queden ${fmtMoney(c.goalTarget)})</small>` : (c.rate ? ` <small>(${fmtMoney(c.goal * c.rate)})</small>` : '')}</span><span class="pill ${goalOk ? 'ok' : 'go'}">${goalOk ? 'COMPLETO' : 'EN PROGRESO'}</span></div>
         </div>
         ${c.remaining > 0 ? `<div class="faltan">Para llegar al objetivo faltan <b>${fmtHours(c.remaining)} h</b>: son <b>${dias3}</b> ${dias3 === 1 ? 'día' : 'días'} de 3 h o <b>${dias6}</b> ${dias6 === 1 ? 'día' : 'días'} de 6 h.</div>`
             : `<div class="faltan">¡Objetivo cumplido! Ya pasaste las ${fmtHours(c.goal)} h.</div>`}
