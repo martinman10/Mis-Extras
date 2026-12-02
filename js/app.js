@@ -295,12 +295,20 @@ function sumBy(list, fn) { return list.reduce((s, x) => s + fn(x), 0); }
 // que el aguinaldo se cobra con menos retenciones que el sueldo. El salario vacacional / licencia no entra (no genera aguinaldo).
 const AGUINALDO_AJUSTE = 1.15;
 const AGUINALDO_DUE = { 5: { day: 30, text: '30 de junio' }, 11: { day: 20, text: '20 de diciembre' } };
+// Horas con plus: pasadas las 6 h hechas en un mismo día, cada hora se paga 25 % más
+const PLUS_AFTER_H = 6, PLUS_PCT = 0.25;
+function plusHours(entries) {
+    const byDay = {};
+    entries.filter(e => e.done).forEach(e => { byDay[e.date] = (byDay[e.date] || 0) + entryHours(e); });
+    return sumBy(Object.keys(byDay), d => Math.max(0, byDay[d] - PLUS_AFTER_H));
+}
 function periodTotal(key) {
     const p = getPeriod(key), s = data.settings, r = periodRange(key);
     if (p.cobroReal > 0) return p.cobroReal; // lo que realmente cobró manda
     const eff = f => effField(p, f, s);
-    const hDone = sumBy(data.entries.filter(e => e.done && e.date >= r.start && e.date <= r.end), entryHours);
-    return eff('base') + hDone * eff('rate') + (p.night || 0) * eff('nightRate') + (p.weekend || 0) * eff('weekendRate');
+    const doneList = data.entries.filter(e => e.done && e.date >= r.start && e.date <= r.end);
+    const hDone = sumBy(doneList, entryHours);
+    return eff('base') + hDone * eff('rate') + plusHours(doneList) * eff('rate') * PLUS_PCT + (p.night || 0) * eff('nightRate') + (p.weekend || 0) * eff('weekendRate');
 }
 function aguinaldoInfo(key) {
     const { year, month } = parseKey(key);
@@ -336,7 +344,8 @@ function calc(key) {
     const extrasPending = (hoursAll - hoursDone) * rate;
     const night = p.night || 0, weekend = p.weekend || 0;
     const nightPay = night * eff('nightRate'), weekendPay = weekend * eff('weekendRate');
-    const totalCalc = base + extras + nightPay + weekendPay; // lo que calcula la app
+    const bonusHours = plusHours(list), bonusPay = bonusHours * rate * PLUS_PCT;
+    const totalCalc = base + extras + nightPay + weekendPay + bonusPay; // lo que calcula la app
     const devol = p.devol || 0, cobroReal = p.cobroReal > 0 ? p.cobroReal : 0; // lo que realmente cobró (si lo cargó)
     const total = cobroReal || totalCalc;
     const cobro = cobroReal || (total + devol); // sueldo = base + extras pagas (+ nocturnas/finde)
@@ -358,7 +367,7 @@ function calc(key) {
     }
     return {
         key, range: r, list, hoursAll, hoursDone, hoursPending: hoursAll - hoursDone,
-        rate, base, extras, extrasWorked, defer, carry, deferPay, carryPay, extrasPending, night, weekend, nightPay, weekendPay, total, totalCalc, cobro, cobroReal, devol,
+        rate, base, extras, extrasWorked, defer, carry, deferPay, carryPay, extrasPending, night, weekend, nightPay, weekendPay, bonusHours, bonusPay, total, totalCalc, cobro, cobroReal, devol,
         goalTarget, goal, min, remaining: Math.max(0, goal - hoursAll), remainingMin: Math.max(0, min - hoursAll),
         expenses, incomes, expTotal, incTotal, ag, agAmount, advance, net: cobroReal ? total : total - advance,
         left: cobro + incTotal - expTotal, salaryReceived: !!p.salaryReceived,
@@ -557,6 +566,7 @@ function renderSummary() {
     lines += `<div class="hero-line"><span>Extras hechas (${fmtHours(c.hoursDone)} h)</span><b>${fmtMoney(c.extrasWorked)}</b></div>`;
     if (c.defer > 0) lines += `<div class="hero-line"><span>− ${fmtHours(c.defer)} h que pagan el mes que viene</span><b>− ${fmtMoney(c.deferPay)}</b></div>`;
     if (c.carry > 0) lines += `<div class="hero-line"><span>+ ${fmtHours(c.carry)} h del período anterior</span><b>+ ${fmtMoney(c.carryPay)}</b></div>`;
+    if (c.bonusHours > 0) lines += `<div class="hero-line"><span>Plus por pasar de ${PLUS_AFTER_H} h en un día (${fmtHours(c.bonusHours)} h)</span><b>${fmtMoney(c.bonusPay)}</b></div>`;
     if (c.night) lines += `<div class="hero-line"><span>Nocturnas (${fmtHours(c.night)} h)</span><b>${fmtMoney(c.nightPay)}</b></div>`;
     if (c.weekend) lines += `<div class="hero-line"><span>Fin de semana (${fmtHours(c.weekend)} h)</span><b>${fmtMoney(c.weekendPay)}</b></div>`;
     if (c.cobroReal) lines += `<div class="hero-line"><span>Cálculo de la app</span><b>${fmtMoney(c.totalCalc)}</b></div><div class="hero-line strong"><span>Ajuste al cobro real</span><b>${fmtMoney(c.cobroReal - c.totalCalc)}</b></div>`;
